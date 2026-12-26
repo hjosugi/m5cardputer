@@ -1,0 +1,156 @@
+version: "3.48"
+
+tasks:
+  default:
+    desc: 利用できるtaskを表示する
+    cmds:
+      - task --list
+    silent: true
+
+  check:
+    desc: 静的検査と単体テストを実行する（実機に触れない）
+    cmds:
+      - ./scripts/check.sh
+
+  device:detect:
+    desc: USB属性だけを読み、接続中の候補を表示する
+    cmds:
+      - ./scripts/detect-device.sh
+
+  device:init:
+    desc: 接続中の1台を書き込み対象として.envへ登録する
+    cmds:
+      - ./scripts/init-env.sh
+
+  device:select:
+    desc: "機種を選ぶ（例: task device:select MODEL=cardputer-adv）"
+    requires:
+      vars: [MODEL]
+    env:
+      TASK_MODEL: "{{.MODEL}}"
+    cmds:
+      - ./scripts/select-board.sh "$TASK_MODEL"
+
+  device:grant:
+    desc: 登録したポートへ一時的な利用権限を付ける
+    aliases: [grant]
+    cmds:
+      - ./scripts/grant-port-access.sh
+
+  device:grant:persist:run:
+    desc: "実行: USBを挿すたびに権限が付くudevルールを配置する（pkexec）"
+    cmds:
+      - ./scripts/install-udev-rule.sh --install
+
+  device:backup:run:
+    desc: "実行: 全Flashを保存して照合する（約2分、本体は再起動する）"
+    cmds:
+      - ./scripts/backup-flash.sh --allow-reset
+
+  device:monitor:run:
+    desc: "実行: USBシリアルの出力を表示する"
+    cmds:
+      - ./scripts/monitor.sh --allow-reset
+
+  device:restore:
+    desc: "安全案内のみ。実行は scripts/restore-flash.sh --allow-flash <flash.bin>"
+    cmds:
+      - ./scripts/restore-flash.sh
+
+  arduino:setup:
+    desc: 固定版のArduino Coreとライブラリを.localへ導入する
+    aliases: [setup]
+    cmds:
+      - ./scripts/setup.sh
+
+  arduino:build:all:
+    desc: すべてのスケッチをビルドする（実機に触れない）
+    cmds:
+      - task: checker:build
+      - task: toolkit:build
+      - ./screen-link/build.sh --ci
+
+  checker:build:
+    desc: Unitの確認ツールをビルドする
+    cmds:
+      - ./scripts/build-sketch.sh UnitChecker
+
+  checker:install:run:
+    desc: "実行: 確認ツールを1つの枠へ書き、ほかのアプリを残す（例: SLOT=nemo32）"
+    requires:
+      vars: [SLOT]
+    deps: [checker:build]
+    env:
+      TASK_SLOT: "{{.SLOT}}"
+    cmds:
+      - python3 scripts/app_slot.py install --slot "$TASK_SLOT" --allow-flash .local/build/UnitChecker/UnitChecker.ino.bin
+
+  toolkit:build:
+    desc: CardputerToolkit（Snake、Wi-Fi/BLEスキャン）をビルドする
+    cmds:
+      - ./scripts/build-sketch.sh CardputerToolkit
+
+  app:list:
+    desc: 最新のバックアップからアプリの枠を表示する（実機に触れない）
+    cmds:
+      - python3 scripts/app_slot.py list
+
+  app:restore:run:
+    desc: "実行: 1つの枠と起動先を最新のバックアップへ戻す（例: SLOT=nemo32）"
+    requires:
+      vars: [SLOT]
+    env:
+      TASK_SLOT: "{{.SLOT}}"
+    cmds:
+      - python3 scripts/app_slot.py restore --slot "$TASK_SLOT" --allow-flash
+
+  screen-link:setup:
+    desc: PC画面リンクのWi-Fiと接続先を対話で設定する
+    cmds:
+      - ./scripts/setup-wizard.sh
+
+  screen-link:build:
+    desc: PC画面リンクをビルドする（実機に触れない）
+    cmds:
+      - ./screen-link/build.sh
+
+  fw:list:
+    desc: 固定版のコミュニティFWを一覧表示する
+    cmds:
+      - ./scripts/fetch-cardputer-firmware.sh --list
+
+  fw:fetch:
+    desc: "固定版のFWを取得してSHA-256を照合する（例: FW=bruce、無指定で全件）"
+    vars:
+      FW: '{{.FW | default ""}}'
+    env:
+      TASK_FW: "{{.FW}}"
+    cmds:
+      - ./scripts/fetch-cardputer-firmware.sh "$TASK_FW"
+
+  fw:flash:run:
+    desc: "実行: 固定版FWを0x0へ書く。既存のアプリはすべて置き換わる（例: FW=launcher）"
+    requires:
+      vars: [FW]
+    env:
+      TASK_FW: "{{.FW}}"
+    cmds:
+      - ./scripts/flash-cardputer-firmware.sh --allow-flash "$TASK_FW"
+
+  sd:provision:
+    desc: "安全案内のみ。SDをFAT32初期化しFWを配置する（実行は :run、SD_DEVICE=/dev/sdX）"
+    vars:
+      SD_DEVICE: '{{.SD_DEVICE | default ""}}'
+    env:
+      SD_DEVICE: "{{.SD_DEVICE}}"
+    cmds:
+      - ./scripts/provision-cardputer-sd.sh
+
+  sd:provision:run:
+    desc: "実行: SDを全消去してFAT32初期化し、取得済みFWを配置する（pkexec）"
+    vars:
+      SD_DEVICE: '{{.SD_DEVICE | default ""}}'
+    env:
+      SD_DEVICE: "{{.SD_DEVICE}}"
+    cmds:
+      - ./scripts/provision-cardputer-sd.sh --allow-format
